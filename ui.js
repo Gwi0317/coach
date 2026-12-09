@@ -276,13 +276,23 @@ function viewBilan() {
 
 /* La tendance du poids en une phrase, intervalle compris */
 function penteTxt(t) {
-  const sg = signe;
-  const lec = t.verdict === "vite" ? (t.cible < 0 ? "Plus rapide que la cible." : "Plus lent que la cible.")
-            : t.verdict === "lent" ? (t.cible < 0 ? "Plus lent que la cible." : "Plus rapide que la cible.")
-            : t.verdict === "indecis" ? "Tes pesées n'excluent ni la cible ni un poids stable : il faut plus de recul pour trancher."
-            : "Compatible avec la cible.";
-  return "<b>" + sg(t.pente) + " kg par semaine</b> sur " + t.n + " pesées en " + Math.round(t.etendue) +
-         " jours (intervalle à 80 % : " + sg(t.bas) + " à " + sg(t.haut) + "), pour une cible de " + sg(t.cible) + ". " + lec;
+  const sg = signe, stable = t.cible === 0;
+  /* « plus lent que la cible » n'a pas de sens quand la cible est un poids
+     stable : on dit dans quel sens le poids part. */
+  let lec = t.verdict === "vite" ? (stable ? "Tu perds du poids alors que la cible est un poids stable."
+                                           : t.cible < 0 ? "Plus rapide que la cible." : "Plus lent que la cible.")
+          : t.verdict === "lent" ? (stable ? "Tu prends du poids alors que la cible est un poids stable."
+                                           : t.cible < 0 ? "Plus lent que la cible." : "Plus rapide que la cible.")
+          : t.verdict === "indecis" ? "Tes pesées n'excluent ni la cible ni un poids stable : il faut plus de recul pour trancher."
+          : "Compatible avec la cible.";
+  /* Juste après une sèche, le glycogène et l'eau reviennent avec les glucides :
+     un kilo en une ou deux semaines, sans gras. Le dire évite de recouper. */
+  if (stable && t.verdict === "lent" && t.depuis && S.phasePrec && S.phasePrec.id === "seche" &&
+      (new Date(iso() + "T12:00:00") - new Date(t.depuis + "T12:00:00")) / 86400000 <= 21)
+    lec += " Normal dans les trois semaines qui suivent une sèche : le glycogène et l'eau reviennent, pas le gras.";
+  return "<b>" + sg(t.pente) + " kg par semaine</b> sur " + t.n + " pesées en " + Math.round(t.etendue) + " jours" +
+         (t.depuis ? ", depuis le passage en " + PHASES[S.phase].n.toLowerCase() + " le " + dateFr(t.depuis) : "") +
+         " (intervalle à 80 % : " + sg(t.bas) + " à " + sg(t.haut) + "), pour une cible de " + sg(t.cible) + ". " + lec;
 }
 
 function viewSemaine() {
@@ -447,10 +457,22 @@ function viewSeance() {
   });
 
   if (edit) {
+    /* Un nom par bouton. Quand deux exercices portent le même nom (le
+       développé couché du vendredi et la variante barre du développé
+       haltères), on propose celui qui a ton historique, sinon l'exercice de
+       base. Un nom déjà dans la séance n'est pas reproposé. */
+    const dejaNoms = exIds(sess).map((x) => EXCAT[x].n).concat(liste.map((e) => e.n));
+    const poids = (x) => nbLogs(x) * 2 + (EXCAT[x].base ? 0 : 1);
+    const rang = {}, offre = [];
+    EXALL.forEach((x) => {
+      const n = EXCAT[x].n;
+      if (dejaNoms.indexOf(n) >= 0) return;
+      if (!(n in rang)) { rang[n] = offre.length; offre.push(x); }
+      else if (poids(x) > poids(offre[rang[n]])) offre[rang[n]] = x;
+    });
     h += '<section class="carte"><h3>Ajouter un exercice</h3><div class="puces">' +
-         EXALL.filter((id, i) => exIds(sess).indexOf(id) < 0 &&
-                               EXALL.findIndex((x) => EXCAT[x].n === EXCAT[id].n) === i).map((id) =>
-           '<button class="puce" data-act="exadd" data-id="' + id + '">' + esc(EXCAT[id].n) + "</button>").join("") +
+         offre.map((x) =>
+           '<button class="puce" data-act="exadd" data-id="' + x + '">' + esc(EXCAT[x].n) + "</button>").join("") +
          '</div><button class="ghost" data-act="exreset">Remettre la séance d\'origine</button></section>';
   }
 
@@ -475,9 +497,11 @@ function viewSaison() {
 
   h += '<section class="carte liste">';
   C.blocs.forEach((b) => {
-    h += '<div class="saisrow' + (b.now ? " on" : "") + (b.evt ? " evt" : "") + '">' +
-         '<div class="grow"><b>' + esc(b.n) + "</b><small>" + (b.evt ? dateFr(b.d0) : dateFr(b.d0) + " au " + dateFr(b.d1)) + "</small></div>" +
-         "<i>" + (b.evt ? "course" : b.sem + " sem.") + "</i></div>";
+    const fait = !b.evt && !b.now && b.d1 <= iso();
+    h += '<div class="saisrow' + (b.now ? " on" : "") + (b.evt ? " evt" : "") + (fait ? " fait" : "") + '">' +
+         '<div class="grow"><b>' + esc(b.n) + "</b><small>" +
+         (b.evt ? dateFr(b.d0) : fait ? "Jusqu'au " + dateFr(b.d1) : dateFr(b.d0) + " au " + dateFr(b.d1)) + "</small></div>" +
+         "<i>" + (b.evt ? "course" : fait ? "fait" : b.sem + " sem.") + "</i></div>";
   });
   h += "</section>";
 
@@ -520,7 +544,7 @@ function grafPoids(t) {
   if (t && t.ok) {
     /* la droite passe par le centre du nuage ; l'éventail montre les pentes
        que les données n'excluent pas */
-    const dans = pts.filter((p) => p.x >= -28);
+    const dans = pts.filter((p) => p.x >= -28 && (!t.depuis || p.d >= t.depuis));
     const cx = dans.reduce((a, p) => a + p.x, 0) / dans.length, cy = t.a + t.b * cx;
     const xa = dans[0].x, xb = 0;
     const yl = (b, x) => cy + b * (x - cx);
@@ -529,8 +553,11 @@ function grafPoids(t) {
            "L" + f1(X(xb)) + " " + f1(Y(yl(bH, xb))) + "L" + f1(X(cx)) + " " + f1(Y(cy)) + "L" + f1(X(xa)) + " " + f1(Y(yl(bH, xa))) + 'Z"/>' +
            '<path class="ln" d="M' + f1(X(xa)) + " " + f1(Y(yl(t.b, xa))) + "L" + f1(X(xb)) + " " + f1(Y(yl(t.b, xb))) + '"/>';
   }
+  /* les pesées d'avant le changement de phase restent visibles, en pâle :
+     elles ne comptent plus dans la pente */
+  const dep = t && t.depuis;
   pts.forEach((p, i) => {
-    svg += '<circle class="pt' + (i === sel ? " sel" : "") + '" cx="' + f1(X(p.x)) + '" cy="' + f1(Y(p.y)) + '" r="' + (i === sel ? 4.5 : 3.2) + '"/>';
+    svg += '<circle class="pt' + (i === sel ? " sel" : dep && p.d < dep ? " av" : "") + '" cx="' + f1(X(p.x)) + '" cy="' + f1(Y(p.y)) + '" r="' + (i === sel ? 4.5 : 3.2) + '"/>';
   });
   svg += '<text class="ax" x="' + xg + '" y="' + (HT - 6) + '">' + dateCourte(pts[0].d) + "</text>" +
          '<text class="ax" x="' + xd + '" y="' + (HT - 6) + '" text-anchor="end">' + dateCourte(pts[pts.length - 1].d) + "</text>";
@@ -547,7 +574,9 @@ function grafPoids(t) {
       (V.tmp.wdel === dSel ? "Confirmer la suppression" : "Supprimer") + "</button>"
     : "";
   return '<div class="grafbox"><p class="lect"><b>' + dateFr(dSel) + "</b>" + kgTxt(pts[sel].y) + suppr + "</p>" + svg +
-         '<p class="grafpied">' + (t && t.ok ? "Points : tes pesées. Trait : la tendance sur 28 jours. Zone claire : les pentes que tes pesées n'excluent pas. " : "") +
+         '<p class="grafpied">' + (t && t.ok ? "Points : tes pesées. Trait : la tendance " + (dep ? "depuis le changement de phase" : "sur 28 jours") +
+           ". Zone claire : les pentes que tes pesées n'excluent pas. " : "") +
+         (dep ? "Points pâles : avant le changement de phase, hors calcul. " : "") +
          "Touche un point pour le lire, ou le supprimer si c'est une erreur de saisie.</p>" +
          (V.tmp.wmsg ? '<p class="small">' + esc(V.tmp.wmsg) + "</p>" : "") + "</div>";
 }
@@ -574,14 +603,17 @@ function viewPoids() {
     if (t.age > 9) h += '<p class="small">Dernière pesée il y a ' + t.age + " jours : la tendance date un peu.</p>";
     h += '<p class="small">Trois pesées par semaine suffisent, toujours dans les mêmes conditions. Avec moins, l\'intervalle s\'élargit et la pente ne veut plus dire grand-chose.</p>';
   } else {
-    h += grafPoids(null) + '<p class="small">' + esc(t.msg) + " Une pesée isolée ne dit rien : sel, eau et digestion font bouger le chiffre d'un kilo dans la journée.</p>";
+    h += grafPoids(t) + '<p class="small">' + esc(t.msg) + " Une pesée isolée ne dit rien : sel, eau et digestion font bouger le chiffre d'un kilo dans la journée.</p>";
   }
   h += "</section>";
 
   h += '<h2>Phase en cours</h2><div class="phases">' +
        Object.keys(PHASES).map((k) => '<button class="tog' + (S.phase === k ? " on" : "") + '" data-act="phase" data-id="' + k + '"><b>' +
          PHASES[k].n + "</b><i>" + (PHASES[k].gain ? signe(PHASES[k].gain) + " kg/sem." : "stable") + "</i></button>").join("") +
-       "</div>";
+       "</div>" +
+       '<p class="small">' + (t.depuis
+         ? esc(PHASES[S.phase].n) + " depuis le " + dateFr(t.depuis) + ". La pente ne compte que les pesées faites depuis ce jour."
+         : "Changer de phase fait repartir la pente de zéro : elle ne mélange jamais deux phases.") + "</p>";
 
   return h + viewSaison();
 }
@@ -800,7 +832,7 @@ document.addEventListener("click", (e) => {
   else if (a === "unreset") { annulerReset(id); }
   else if (a === "rep-" || a === "rep+") { const i = +id; V.tmp.reps[i] = Math.max(0, V.tmp.reps[i] + (a === "rep+" ? 1 : -1)); }
   else if (a === "skg+" || a === "skg-") {
-    const i = +id, s = ex && ex.inc ? ex.inc : 0.5;
+    const i = +id, s = ex && ex.inc ? pas(ex, V.tmp.kgs[i]) : 0.5;
     V.tmp.kgs[i] = Math.max(0, Math.round((V.tmp.kgs[i] + (a === "skg+" ? s : -s)) * 10) / 10);
   }
   else if (a === "editseance") { V.tmp.edit = !V.tmp.edit; V.openEx = null; }
@@ -834,7 +866,7 @@ document.addEventListener("click", (e) => {
     if (!V.tmp.nw) { V.tmp.nw = 1; }
     else { cloreSemaine(); resetWeek(); V.tmp = {}; }
   }
-  else if (a === "phase") { S.phase = id; save(); }
+  else if (a === "phase") { changerPhase(id); }
   else if (a === "w+" || a === "w-") V.tmp.w = Math.round((V.tmp.w + (a === "w+" ? 0.1 : -0.1)) * 10) / 10;
   else if (a === "savew") {
     S.weights = S.weights.filter((x) => x.d !== iso()).concat([{ d: iso(), kg: V.tmp.w }]).sort((x, y) => x.d.localeCompare(y.d));

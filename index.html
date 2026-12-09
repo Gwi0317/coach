@@ -210,6 +210,7 @@ font-size:12px;font-weight:600;color:var(--encre2);background:var(--carte)}
 .graf .ln.fin{stroke:#8A939B;stroke-width:1.5}
 .graf .pt{fill:var(--fonte);stroke:var(--carte);stroke-width:2}
 .graf .pt.sel{fill:var(--rouge)}
+.graf .pt.av{fill:#AAB2B9}
 .graf .rp{fill:#98A1A8}
 .graf .bande{fill:var(--vert);opacity:.13}
 .graf .rep{stroke:#C2C8CC;stroke-width:1}
@@ -277,6 +278,7 @@ font-size:14px;cursor:pointer}
 .saisrow.on b,.saisrow.evt b{color:var(--encre)}
 .saisrow.on i{color:var(--rouge);font-weight:700}
 .saisrow.evt i{border:1px solid var(--trait);border-radius:99px;padding:2px 8px}
+.saisrow.fait i{color:var(--vert);font-weight:600}
 .line b{font-size:14px;font-weight:600}
 
 /* ── chrono : la barre de repos ─────────────────────────────────── */
@@ -353,12 +355,12 @@ body.onbon header,body.onbon main,body.onbon nav,body.onbon #chrono{display:none
 <div id="onb"></div>
 <!-- Le ?v= force le téléphone à retélécharger les scripts au lieu de ressortir
      ceux qu'il a en cache. À incrémenter en même temps que VERSION dans data.js. -->
-<script src="data.js?v=52"></script>
-<script src="anat.js?v=52"></script>
-<script src="mouv.js?v=52"></script>
-<script src="app.js?v=52"></script>
-<script src="onb.js?v=52"></script>
-<script src="ui.js?v=52"></script>
+<script src="data.js?v=54"></script>
+<script src="anat.js?v=54"></script>
+<script src="mouv.js?v=54"></script>
+<script src="app.js?v=54"></script>
+<script src="onb.js?v=54"></script>
+<script src="ui.js?v=54"></script>
 <script>
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(function(){});
 </script>

@@ -68,8 +68,19 @@ fausserait la pente pendant quatre semaines. Quand l'intervalle contient à la f
 zéro, l'app ne dit pas « compatible avec la cible » mais que les pesées ne permettent pas encore
 de trancher.
 
+**Crans de charge** — quand une fourchette est bouclée, la charge monte du cran de
+l'exercice. Une charge qui finit par ,5 (17,5, 32,5) vient d'un matériel gradué de 2,5 en
+2,5 : elle avance alors de 2,5 kg, jamais vers 19,5 ou 34,5.
+
 **Phases** — Sèche (−0,27 kg/semaine), Remontée (poids stable), Prise de masse
 (+0,25 kg/semaine). La phase fixe la cible à laquelle la tendance est comparée.
+
+Changer de phase fait repartir la pente de zéro : elle ne compte que les pesées faites
+depuis le changement (en pâle sur le graphique, celles d'avant), sinon la fin d'une sèche
+tirerait vers le bas la droite de la remontée pendant quatre semaines. Revenir dans la
+journée à la phase qu'on quittait annule le changement, pesées comprises. En Remontée, le
+verdict dit dans quel sens part le poids, et précise, dans les trois semaines qui suivent
+une sèche, que la reprise d'un kilo vient du glycogène et de l'eau.
 
 **Saison** — sous le poids : les blocs de l'année, recalculés à partir de trois dates
 (fin de la sèche, Hyrox, marathon).
@@ -107,6 +118,12 @@ qui gagne des répétitions à charge égale n'est pas bloqué : c'est exactemen
 qui fait monter les charges.
 
 « Démarrer la nouvelle semaine » referme la carte et remet le planning type.
+
+## Ajouter un exercice
+
+Un bouton par nom. Quand deux exercices portent le même nom (le développé couché du
+vendredi en 4 × 5 et la variante barre du développé haltères en 6-8), la liste propose
+celui qui a ton historique. Un nom déjà dans la séance n'est pas reproposé.
 
 ## Le questionnaire d'accueil
 

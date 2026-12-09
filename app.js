@@ -4,6 +4,7 @@ const KEY = "coach.v2";
 const BLANK = {
   charges:{}, logs:{}, runs:{}, weights:[], padel:{}, skipped:{}, seen:{}, dette:[],
   variante:{}, seance:{}, sets:{}, reset:{}, races:{}, migr:{}, phase:"p1", onb:null,
+  phaseDepuis:null, phasePrec:null,
 };
 let S = load();
 if (!S.seen) S.seen = {};
@@ -66,6 +67,19 @@ function chargeOf(ex) { return S.charges[ex.id] != null ? S.charges[ex.id] : ex.
 
 /* kgs = une charge par série. La référence est la série la plus lourde :
    on ne monte que si toutes les séries ont été tenues à cette charge. */
+/* Le cran suivant pour une charge. Une charge qui finit par ,5 vient d'un
+   matériel gradué de 2,5 en 2,5 : y ajouter 2 kg donnerait 19,5 ou 34,5,
+   des haltères qui n'existent pas. On avance alors de 2,5. */
+function pas(ex, kg) {
+  const i = ex.inc || 0.5;
+  const demi = Math.abs((kg % 1) - 0.5) < 1e-9;
+  const grille25 = Math.abs(i / 2.5 - Math.round(i / 2.5)) < 1e-9;
+  return demi && !grille25 ? 2.5 : i;
+}
+
+/* Nombre de séances où un exercice a été noté */
+function nbLogs(id) { return Object.keys(S.logs).filter((k) => S.logs[k][id]).length; }
+
 function progress(ex, reps, kgs) {
   const [lo, hi] = ex.r;
   const top = Math.max.apply(null, kgs);
@@ -82,7 +96,7 @@ function progress(ex, reps, kgs) {
     return { kg: top, msg: "Tu es descendu à " + fr(bas) + " kg en cours de route. Reste à " + fr(top) +
              " kg jusqu'à tenir les " + ex.s + " séries dans la fourchette." };
   }
-  if (all) return { kg: Math.round((top + ex.inc) * 10) / 10, msg: "Fourchette bouclée, tu montes de " + fr(ex.inc) + " kg" };
+  if (all) { const p = pas(ex, top); return { kg: Math.round((top + p) * 10) / 10, msg: "Fourchette bouclée, tu montes de " + fr(p) + " kg" }; }
   if (ok) return { kg: top, msg: "Dans la fourchette — même charge, vise le haut" };
   return { kg: top, msg: "Sous la fourchette — même charge, finis les reps" };
 }
@@ -369,7 +383,9 @@ function calendrier() {
   const debutHx = dPlus(R.hyrox, -12), finP1 = dPlus(R.fin, 3);
   const finRec = dPlus(R.hyrox, 3), debutMb = dPlus(R.marathon, -18);
   const bornes = {
-    seche: [iso(), R.fin], p1: [R.fin, finP1], p2: [finP1, debutHx],
+    /* la sèche court d'aujourd'hui à sa date de fin ; une fois finie, elle se
+       réduit à cette date au lieu d'afficher des semaines négatives */
+    seche: [iso() < R.fin ? iso() : R.fin, R.fin], p1: [R.fin, finP1], p2: [finP1, debutHx],
     hx: [debutHx, R.hyrox], HX: [R.hyrox, R.hyrox],
     rec: [R.hyrox, finRec], mb: [debutMb, R.marathon], MR: [R.marathon, R.marathon],
   };
@@ -473,13 +489,21 @@ function tendance() {
   if (!w.length) return { ok: 0, n: 0, msg: "Aucune pesée pour l'instant." };
   const jour = (d) => new Date(d + "T12:00:00").getTime() / J;
   const fin = jour(w[w.length - 1].d);
-  const pts = w.filter((p) => fin - jour(p.d) <= 28).map((p) => ({ x: jour(p.d) - fin, y: p.kg }));
+  /* Une pente ne mélange pas deux phases. Sans cette coupure, la fin d'une
+     sèche tirerait vers le bas la droite d'une remontée pendant quatre
+     semaines, et le rebond d'eau d'après sèche gonflerait celle d'une prise
+     de masse. Au-delà de 28 jours, la fenêtre habituelle reprend la main. */
+  const depuis = S.phaseDepuis && fin - jour(S.phaseDepuis) < 28 ? S.phaseDepuis : null;
+  const pts = w.filter((p) => fin - jour(p.d) <= 28 && (!depuis || p.d >= depuis))
+               .map((p) => ({ x: jour(p.d) - fin, y: p.kg }));
   const n = pts.length, etendue = n ? -pts[0].x : 0;
   const age = Math.round(jour(iso()) - fin);
   if (n < 4 || etendue < 10)
-    return { ok: 0, n: n, etendue: etendue, age: age,
-             msg: "Il faut au moins 4 pesées étalées sur 10 jours pour calculer une pente. " +
-                  "Tu en as " + n + " sur " + Math.round(etendue) + " jour" + (etendue >= 2 ? "s" : "") + "." };
+    return { ok: 0, n: n, etendue: etendue, age: age, depuis: depuis,
+             msg: (depuis ? PHASES[S.phase].n + " depuis le " + dateFr(depuis) + " : la pente ne compte que les pesées faites depuis. " : "") +
+                  "Il faut au moins 4 pesées étalées sur 10 jours pour calculer une pente. " +
+                  (n > 1 ? "Tu en as " + n + " sur " + Math.round(etendue) + " jour" + (etendue >= 2 ? "s" : "") + "."
+                   : n ? "Tu n'en as qu'une." : "Tu n'en as pas encore.") };
 
   const mx = pts.reduce((a, p) => a + p.x, 0) / n, my = pts.reduce((a, p) => a + p.y, 0) / n;
   let sxx = 0, sxy = 0;
@@ -500,7 +524,28 @@ function tendance() {
   let verdict = haut < cible - 0.05 ? "vite" : bas > cible + 0.05 ? "lent" : "cible";
   if (verdict === "cible" && cible !== 0 && bas <= 0 && haut >= 0) verdict = "indecis";
   return { ok: 1, n: n, etendue: etendue, age: age, pente: pente, bas: bas, haut: haut, marge: marge,
-           cible: cible, verdict: verdict, a: a, b: b, fin: w[w.length - 1].d, lisse: a };
+           cible: cible, verdict: verdict, a: a, b: b, fin: w[w.length - 1].d, lisse: a, depuis: depuis };
+}
+
+/* Changer de phase fait repartir la pente de zéro (voir tendance). Un appui
+   malheureux corrigé dans la journée ne doit pas la priver de dix jours de
+   pesées : revenir le jour même à la phase qu'on quittait reprend sa date. */
+function changerPhase(id) {
+  if (!PHASES[id] || id === S.phase) return;
+  const prec = S.phasePrec;
+  if (prec && prec.id === id && prec.le === iso()) {
+    S.phaseDepuis = prec.depuis || null;
+    if ("fin" in prec) { if (prec.fin) S.races.fin = prec.fin; else delete S.races.fin; }
+    S.phasePrec = null;
+  } else {
+    S.phasePrec = { id: S.phase, depuis: S.phaseDepuis || null, le: iso() };
+    /* Quitter la sèche, c'est la finir : sa date de fin devient aujourd'hui,
+       pour que la saison (remontée, puis prise de masse) parte du vrai jour. */
+    if (S.phase === "seche") { S.phasePrec.fin = S.races.fin || null; S.races.fin = iso(); }
+    S.phaseDepuis = iso();
+  }
+  S.phase = id;
+  save();
 }
 
 /* ═════════ SUIVI ═════════ */
@@ -566,6 +611,7 @@ function bilanSemaine() {
 
   const montes = [], valides = [], surveiller = [];
   exosDuProgramme().forEach((ex) => {
+    if (ex.u === "min") return;       // cardio, mobilité : des minutes, pas une charge à faire monter
     const E = etatExo(ex, fin), s = E.H.s, n = s.length;
     if (!n) return;
     const recent = s[n - 1].d >= deb;
@@ -699,5 +745,65 @@ if (!S.migr.s47) {
 if (!S.migr.s48) {
   S.migr.s48 = 1;
   if (S.races && S.races.fin === "2026-11-30") S.races.fin = "2026-12-31";
+  save();
+}
+
+/* 29 novembre 2026 :
+   — « Ajouter un exercice » proposait, sous le nom « Développé couché barre »,
+     la variante 6-8 du développé haltères au lieu du développé couché du
+     vendredi (4 × 5). Ajouté à la main dans une séance, il repartait d'un
+     historique vide et d'une mauvaise fourchette. On met le vrai à sa place
+     et on rapatrie ses séances dans l'historique du développé couché.
+   — Une charge qui finit par ,5 avançait de 2 kg (17,5 → 19,5) : on la remet
+     sur la grille de 2,5 kg. Une charge corrigée à la main n'est pas touchée. */
+if (!S.migr.s49) {
+  S.migr.s49 = 1;
+  let ajoute = false;
+  Object.keys(S.seance || {}).forEach((sid) => {
+    const l = S.seance[sid];
+    if (l.indexOf("dch_bar") >= 0 && l.indexOf("dcbar") < 0) {
+      S.seance[sid] = l.map((x) => (x === "dch_bar" ? "dcbar" : x));
+      ajoute = true;
+    }
+  });
+  if (ajoute) {
+    Object.keys(S.logs).forEach((k) => {
+      const l = S.logs[k];
+      if (!l.dch_bar || l.dcbar) return;
+      l.dcbar = l.dch_bar; delete l.dch_bar;
+      const st = S.sets && S.sets[k];
+      if (st && st.dch_bar && !st.dcbar) { st.dcbar = st.dch_bar; delete st.dch_bar; }
+    });
+    if ((S.charges.dch_bar || 0) > (S.charges.dcbar || 0)) S.charges.dcbar = S.charges.dch_bar;
+  }
+  Object.keys(S.charges).forEach((id) => {
+    const ex = EXCAT[id];
+    if (!ex || !ex.inc) return;
+    const t = histoExo(ex).tout;
+    if (!t.length) return;
+    const top = t[t.length - 1].top;
+    if (Math.abs(S.charges[id] - (top + ex.inc)) < 1e-9 && pas(ex, top) !== ex.inc)
+      S.charges[id] = Math.round((top + pas(ex, top)) * 10) / 10;
+  });
+  save();
+}
+/* 9 décembre 2026 : la migration précédente ne rapatriait la séance du
+   27 novembre que si la variante 6-8 était encore dans une séance. Or la
+   séance épaules a été remise d'origine entre-temps : la séance du 27 restait
+   orpheline. Tant que la variante barre n'a jamais été choisie pour le
+   développé haltères, une séance notée sous elle est un développé couché du
+   vendredi : on la range avec lui. */
+if (!S.migr.s50) {
+  S.migr.s50 = 1;
+  if (!S.variante.dch) {
+    Object.keys(S.logs).forEach((k) => {
+      const l = S.logs[k];
+      if (!l.dch_bar || l.dcbar) return;
+      l.dcbar = l.dch_bar; delete l.dch_bar;
+      const st = S.sets && S.sets[k];
+      if (st && st.dch_bar && !st.dcbar) { st.dcbar = st.dch_bar; delete st.dch_bar; }
+    });
+    if ((S.charges.dch_bar || 0) > (S.charges.dcbar || 0)) S.charges.dcbar = S.charges.dch_bar;
+  }
   save();
 }
